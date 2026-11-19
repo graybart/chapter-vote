@@ -9,7 +9,7 @@ import {
   setContestPaused,
   setResultsPublished,
 } from "@/lib/actions";
-import type { MultiSeatIrvResult, EliminationReason } from "@/lib/irv";
+import type { MultiSeatIrvResult, SeatResult } from "@/lib/irv";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,11 +38,145 @@ interface ResultsPayload {
   result: MultiSeatIrvResult;
 }
 
-const REASON_LABEL: Record<EliminationReason, string> = {
-  lowest: "fewest first-choice votes",
-  batch: "batch elimination (mathematically eliminated)",
-  prior_round_tiebreak: "tie broken by prior-round count",
-};
+/**
+ * One seat's count, boiled down to what gets read out to the chapter:
+ * the final numbers, how many ballots ran out of usable rankings, and
+ * whether the ranked-choice machinery was needed at all.
+ *
+ * A single round means nobody was eliminated — the first choices alone
+ * settled it, so ranked choice never came into play. That distinction
+ * matters at a meeting, where "it was decided on first choices" is a
+ * much easier thing to announce than a multi-round redistribution.
+ */
+function SeatSummary({
+  seatResult,
+  showHeading,
+  isRanked,
+  name,
+}: {
+  seatResult: SeatResult;
+  showHeading: boolean;
+  isRanked: boolean;
+  name: (id: string | null) => string;
+}) {
+  const rounds = seatResult.rounds;
+  const first = rounds[0];
+  const final = rounds[rounds.length - 1];
+  if (!first || !final) return null;
+
+  const roundsRun = rounds.length;
+  const eliminated = rounds.reduce((n, r) => n + r.eliminated.length, 0);
+  const exhausted = final.exhaustedBallots;
+  // Ballots that counted toward someone in the first round, plus the ones
+  // that didn't — that's everything cast for this contest.
+  const castForSeat =
+    Object.values(first.tally).reduce((s, n) => s + n, 0) +
+    first.exhaustedBallots;
+
+  // Final standings, with each candidate's first-choice count alongside so
+  // eliminated names don't simply vanish from the summary.
+  const rows = Object.keys(first.tally)
+    .map((cid) => ({
+      cid,
+      first: first.tally[cid] ?? 0,
+      final: final.tally[cid],
+    }))
+    .sort((a, b) => (b.final ?? -1) - (a.final ?? -1) || b.first - a.first);
+
+  const usageLine = !isRanked ? null : roundsRun > 1 ? (
+    <>
+      <strong className="font-semibold">Ranked choice voting used</strong> —
+      decided after {roundsRun} rounds, with {eliminated} candidate
+      {eliminated === 1 ? "" : "s"} eliminated and their ballots transferred.
+    </>
+  ) : seatResult.isTie ? (
+    <>
+      <strong className="font-semibold">Ranked choice voting not used</strong>{" "}
+      — the leaders are tied on first choices, so there was nothing to
+      redistribute.
+    </>
+  ) : (
+    <>
+      <strong className="font-semibold">Ranked choice voting not used</strong>{" "}
+      — a candidate held a majority of first choices outright, so no
+      elimination rounds were needed.
+    </>
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {showHeading && (
+        <div className="flex items-center gap-2 border-b border-outline-variant pb-1">
+          <span className="m3-title">Seat {seatResult.seat}</span>
+          {seatResult.winner ? (
+            <span className="m3-body-sm text-tertiary">
+              → {name(seatResult.winner)}
+            </span>
+          ) : (
+            <span className="m3-body-sm text-amber-700">
+              → unresolved tie
+            </span>
+          )}
+        </div>
+      )}
+
+      {usageLine && (
+        <p className="m3-body text-on-surface-variant">{usageLine}</p>
+      )}
+
+      <dl className="flex flex-col">
+        {rows.map((r) => (
+          <div
+            key={r.cid}
+            className="flex items-baseline justify-between gap-4 border-b border-outline-variant/60 py-1.5 last:border-b-0"
+          >
+            <dt
+              className={`m3-body ${
+                r.final === undefined
+                  ? "text-on-surface-variant line-through"
+                  : ""
+              }`}
+            >
+              {name(r.cid)}
+            </dt>
+            <dd className="m3-body shrink-0 tabular-nums">
+              {r.final ?? 0}
+              {roundsRun > 1 && isRanked && (
+                <span className="m3-body-sm ml-2 text-on-surface-variant">
+                  ({r.first} first choice{r.first === 1 ? "" : "s"})
+                </span>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <p className="m3-body-sm text-on-surface-variant">
+        {isRanked ? (
+          exhausted > 0 ? (
+            <>
+              <span className="tabular-nums">{exhausted}</span> of{" "}
+              <span className="tabular-nums">{castForSeat}</span> ballots
+              exhausted — every candidate they ranked has been eliminated, so
+              they count toward no one in the final round.
+            </>
+          ) : (
+            <>No ballots exhausted — every ballot cast still counted in the
+            final round.</>
+          )
+        ) : exhausted > 0 ? (
+          <>
+            <span className="tabular-nums">{exhausted}</span> of{" "}
+            <span className="tabular-nums">{castForSeat}</span> ballots
+            abstained and are excluded from the count.
+          </>
+        ) : (
+          <>No abstentions.</>
+        )}
+      </p>
+    </div>
+  );
+}
 
 const POLL_MS = 3000;
 
@@ -305,12 +439,10 @@ export function LiveResults({ contestId }: { contestId: string }) {
         </CardContent>
       </Card>
 
-      {/* IRV rounds */}
+      {/* Count summary */}
       <Card>
         <CardHeader>
-          <CardTitle>
-            {isRanked ? "Instant-runoff rounds" : "Vote count"}
-          </CardTitle>
+          <CardTitle>{isRanked ? "Count summary" : "Vote count"}</CardTitle>
           <CardDescription>
             {contest.status === "open"
               ? "Recomputed live as ballots come in."
@@ -323,82 +455,16 @@ export function LiveResults({ contestId }: { contestId: string }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           {result.seatResults.length === 0 && (
-            <p className="text-sm text-on-surface-variant">No ballots yet.</p>
+            <p className="m3-body text-on-surface-variant">No ballots yet.</p>
           )}
           {result.seatResults.map((seatResult) => (
-            <div key={seatResult.seat} className="flex flex-col gap-3">
-              {multiSeat && isRanked && (
-                <div className="flex items-center gap-2 border-b border-outline-variant pb-1">
-                  <span className="font-semibold">Seat {seatResult.seat}</span>
-                  {seatResult.winner ? (
-                    <span className="text-sm text-emerald-700">
-                      → {name(seatResult.winner)}
-                    </span>
-                  ) : (
-                    <span className="text-sm text-amber-700">
-                      → unresolved tie
-                    </span>
-                  )}
-                </div>
-              )}
-              {seatResult.rounds.map((round) => {
-            const eliminatedIds = new Set(
-              round.eliminated.map((e) => e.candidateId),
-            );
-            const rows = Object.entries(round.tally).sort(
-              (a, b) => b[1] - a[1],
-            );
-            const total = rows.reduce((s, [, n]) => s + n, 0);
-            return (
-              <div key={round.round} className="rounded-lg border p-4">
-                <div className="mb-2 font-medium">Round {round.round}</div>
-                <div className="flex flex-col gap-1">
-                  {rows.map(([cid, votes]) => (
-                    <div key={cid} className="flex items-center gap-2 text-sm">
-                      <span
-                        className={`w-40 truncate ${
-                          eliminatedIds.has(cid)
-                            ? "text-on-surface-variant line-through"
-                            : ""
-                        }`}
-                      >
-                        {name(cid)}
-                      </span>
-                      <div className="h-4 flex-1 overflow-hidden rounded bg-surface-highest">
-                        <div
-                          className={`h-full ${
-                            eliminatedIds.has(cid)
-                              ? "bg-surface-highest-foreground/40"
-                              : "bg-primary"
-                          }`}
-                          style={{
-                            width: total > 0 ? `${(votes / total) * 100}%` : 0,
-                          }}
-                        />
-                      </div>
-                      <span className="w-8 text-right tabular-nums">
-                        {votes}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-2 flex flex-col gap-0.5 text-xs text-on-surface-variant">
-                  {round.exhaustedBallots > 0 && (
-                    <span>{round.exhaustedBallots} exhausted ballot(s)</span>
-                  )}
-                  {round.eliminated.map((e) => (
-                    <span key={e.candidateId}>
-                      Eliminated {name(e.candidateId)} — {REASON_LABEL[e.reason]}
-                    </span>
-                  ))}
-                  {round.notes.map((n, i) => (
-                    <span key={i}>{n}</span>
-                  ))}
-                </div>
-              </div>
-            );
-              })}
-            </div>
+            <SeatSummary
+              key={seatResult.seat}
+              seatResult={seatResult}
+              showHeading={multiSeat && isRanked}
+              isRanked={isRanked}
+              name={name}
+            />
           ))}
         </CardContent>
       </Card>

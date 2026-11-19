@@ -16,6 +16,12 @@ export interface SelectOption {
  *
  * Still posts a real value: Base UI renders a hidden input named `name`,
  * so the surrounding server-action <form> works unchanged.
+ *
+ * The trigger formats the selected value itself rather than letting Base
+ * UI echo it. The item list lives in a portal that isn't mounted until
+ * the menu opens, so Base UI has nothing to look the label up in and
+ * falls back to printing the raw value — which on a roster dropdown
+ * means a member's UUID shows up where their name should be.
  */
 export function Select({
   name,
@@ -42,6 +48,11 @@ export function Select({
   className?: string;
   triggerClassName?: string;
 }) {
+  const labelFor = (v: unknown) => {
+    if (v === null || v === undefined || v === "") return null;
+    return options.find((o) => o.value === String(v))?.label ?? null;
+  };
+
   return (
     <BaseSelect.Root
       name={name}
@@ -63,7 +74,13 @@ export function Select({
           triggerClassName,
         )}
       >
-        <BaseSelect.Value placeholder={placeholder} />
+        <BaseSelect.Value className="truncate">
+          {(v: unknown) =>
+            labelFor(v) ?? (
+              <span className="text-on-surface-variant">{placeholder}</span>
+            )
+          }
+        </BaseSelect.Value>
         <BaseSelect.Icon className="shrink-0 text-on-surface-variant">
           <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden>
             <path
