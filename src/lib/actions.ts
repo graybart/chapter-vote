@@ -9,7 +9,7 @@ import { auth, signIn, signOut } from "@/auth";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import { tallyIrvMultiSeat, tallyPlurality } from "@/lib/irv";
-import { generateSlug, normalizeGtid } from "@/lib/utils";
+import { generateSlug, normalizeGtid, normalizeName } from "@/lib/utils";
 
 /**
  * All mutating actions require a full admin account. Observer (view-only)
@@ -883,6 +883,56 @@ export async function excludeVoter(contestId: string, formData: FormData) {
     .insert(t.contestExclusions)
     .values({ contestId, memberId })
     .onConflictDoNothing();
+  revalidatePath(`/admin/elections/${contest.electionId}`);
+}
+
+/**
+ * Exclude every candidate in this contest who is also an eligible voter
+ * in it — the usual case where members are up for an office and can't
+ * vote on themselves.
+ *
+ * Candidates are free text, so the link back to a member is the name
+ * (see normalizeName). Anyone who already cast a ballot is skipped
+ * rather than silently stripped of a vote they've taken: reset their
+ * ballot first, then exclude them.
+ */
+export async function excludeAllCandidates(contestId: string) {
+  await requireAdmin();
+  const [contest] = await db
+    .select()
+    .from(t.contests)
+    .where(eq(t.contests.id, contestId));
+  if (!contest || contest.status === "closed") return;
+
+  const candidateRows = await db
+    .select({ name: t.candidates.name })
+    .from(t.candidates)
+    .where(eq(t.candidates.contestId, contestId));
+  const candidateNames = new Set(
+    candidateRows.map((c) => normalizeName(c.name)),
+  );
+  if (candidateNames.size === 0) return;
+
+  const voters = await db
+    .select({ memberId: t.electionVoters.memberId, name: t.members.name })
+    .from(t.electionVoters)
+    .innerJoin(t.members, eq(t.members.id, t.electionVoters.memberId))
+    .where(eq(t.electionVoters.electionId, contest.electionId));
+
+  const voted = await db
+    .select({ memberId: t.ballots.memberId })
+    .from(t.ballots)
+    .where(eq(t.ballots.contestId, contestId));
+  const hasVoted = new Set(voted.map((b) => b.memberId));
+
+  const toExclude = voters
+    .filter(
+      (v) => candidateNames.has(normalizeName(v.name)) && !hasVoted.has(v.memberId),
+    )
+    .map((v) => ({ contestId, memberId: v.memberId }));
+  if (toExclude.length === 0) return;
+
+  await db.insert(t.contestExclusions).values(toExclude).onConflictDoNothing();
   revalidatePath(`/admin/elections/${contest.electionId}`);
 }
 

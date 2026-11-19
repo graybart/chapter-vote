@@ -10,6 +10,7 @@ import {
   addVoter,
   closeElection,
   deleteElection,
+  excludeAllCandidates,
   excludeVoter,
   importActiveRoster,
   includeVoter,
@@ -27,7 +28,9 @@ import { CollapseToggle } from "./collapse-toggle";
 import { ContestActions } from "./contest-actions";
 import { InfoHint } from "@/components/info-hint";
 import { Select } from "@/components/ui/select";
+import { NameAutocomplete } from "@/components/ui/name-autocomplete";
 import { Input } from "@/components/ui/input";
+import { normalizeName } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -116,6 +119,9 @@ export default async function ElectionPage({
   const sortedVoters = [...election.voters].sort((a, b) =>
     a.member.name.localeCompare(b.member.name),
   );
+  // Suggestions for the candidate field: the whole active roster, since a
+  // nominee needn't be an eligible voter tonight — or in the room at all.
+  const rosterNames = allMembers.filter((m) => m.active).map((m) => m.name);
 
   return (
     <div className="flex flex-col gap-6">
@@ -450,8 +456,13 @@ export default async function ElectionPage({
                     action={addCandidate.bind(null, c.id)}
                     className="flex max-w-sm gap-2"
                   >
-                    <Input
+                    <NameAutocomplete
                       name="name"
+                      names={
+                        // A multiple-choice contest is usually "Yes / No" or
+                        // a list of motions, so roster names would be noise.
+                        c.method === "single" ? [] : rosterNames
+                      }
                       placeholder={
                         c.method === "single" ? "Option name" : "Candidate name"
                       }
@@ -462,6 +473,7 @@ export default async function ElectionPage({
                           ? "This contest is closed — its candidate list is part of the final record."
                           : undefined
                       }
+                      className="min-w-56"
                     />
                     <Button
                       type="submit"
@@ -516,46 +528,84 @@ export default async function ElectionPage({
                       </span>
                     ))}
                   </div>
-                  {!readOnly && (
-                    <form
-                      action={excludeVoter.bind(null, c.id)}
-                      className="mt-2 flex gap-2"
-                    >
-                      <Select
-                        name="memberId"
-                        required
-                        placeholder="Exclude a voter (e.g. a candidate)…"
-                        disabled={c.status === "closed"}
-                        className="h-10 min-w-64"
-                        title={
-                          c.status === "closed"
-                            ? "This contest is closed — its eligibility list is part of the final record."
-                            : undefined
-                        }
-                        options={sortedVoters
-                          .filter(
-                            (v) =>
-                              !c.exclusions.some(
-                                (x) => x.memberId === v.memberId,
-                              ) &&
-                              !votedByContest.get(c.id)?.has(v.memberId),
-                          )
-                          .map((v) => ({
-                            value: v.memberId,
-                            label: v.member.name,
-                          }))}
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="tonal"
-                        disabled={c.status === "closed"}
-                        disabledReason="This contest is closed — its eligibility list is part of the final record."
-                      >
-                        Exclude
-                      </Button>
-                    </form>
-                  )}
+                  {!readOnly &&
+                    (() => {
+                      // Anyone still excludable: on the voter list, not
+                      // already excluded, and hasn't cast a ballot (reset
+                      // theirs first rather than voiding a vote in place).
+                      const excludable = sortedVoters.filter(
+                        (v) =>
+                          !c.exclusions.some((x) => x.memberId === v.memberId) &&
+                          !votedByContest.get(c.id)?.has(v.memberId),
+                      );
+                      // Candidates are free text, so the link back to a
+                      // member is the name. No match (a nominee who isn't
+                      // on the roster) just means no suggestion.
+                      const candidateNames = new Set(
+                        c.candidates.map((cd) => normalizeName(cd.name)),
+                      );
+                      const suggested = excludable.filter((v) =>
+                        candidateNames.has(normalizeName(v.member.name)),
+                      );
+                      const rest = excludable.filter(
+                        (v) => !candidateNames.has(normalizeName(v.member.name)),
+                      );
+                      const toOption = (v: (typeof excludable)[number]) => ({
+                        value: v.memberId,
+                        label: v.member.name,
+                      });
+
+                      return (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <form
+                            action={excludeVoter.bind(null, c.id)}
+                            className="flex gap-2"
+                          >
+                            <Select
+                              name="memberId"
+                              required
+                              placeholder="Exclude a voter (e.g. a candidate)…"
+                              disabled={c.status === "closed"}
+                              className="h-10 min-w-64"
+                              title={
+                                c.status === "closed"
+                                  ? "This contest is closed — its eligibility list is part of the final record."
+                                  : undefined
+                              }
+                              groups={[
+                                { label: "Suggested", options: suggested.map(toOption) },
+                                { label: "Roster", options: rest.map(toOption) },
+                              ]}
+                            />
+                            <Button
+                              type="submit"
+                              size="sm"
+                              variant="tonal"
+                              disabled={c.status === "closed"}
+                              disabledReason="This contest is closed — its eligibility list is part of the final record."
+                            >
+                              Exclude
+                            </Button>
+                          </form>
+
+                          {suggested.length > 0 && (
+                            <form action={excludeAllCandidates.bind(null, c.id)}>
+                              <Button
+                                type="submit"
+                                size="sm"
+                                variant="outlined"
+                                disabled={c.status === "closed"}
+                                disabledReason="This contest is closed — its eligibility list is part of the final record."
+                                hint="Excludes every candidate who is also on this election's voter list. You can let any of them back in afterwards."
+                              >
+                                Exclude all {suggested.length} candidate
+                                {suggested.length === 1 ? "" : "s"}
+                              </Button>
+                            </form>
+                          )}
+                        </div>
+                      );
+                    })()}
                 </div>
               )}
             </div>
