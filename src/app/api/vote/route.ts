@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import { validateRankings } from "@/lib/irv";
-import { normalizeGtid } from "@/lib/utils";
+import { checkGtid, LOCKED_MESSAGE } from "@/lib/gtid-check";
 
 export const dynamic = "force-dynamic";
 
@@ -92,8 +92,11 @@ export async function POST(req: Request) {
     .select()
     .from(t.members)
     .where(eq(t.members.id, memberId));
-  const stored = normalizeGtid(member?.gtid);
-  if (stored && stored !== normalizeGtid(gtid)) {
+  const check = checkGtid(memberId, member?.gtid, gtid);
+  if (check === "locked") {
+    return NextResponse.json({ error: LOCKED_MESSAGE }, { status: 429 });
+  }
+  if (check === "mismatch") {
     return NextResponse.json(
       { error: "GTID verification failed. Log out and try again." },
       { status: 403 },

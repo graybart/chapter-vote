@@ -181,6 +181,28 @@ export function VoterApp({ slug }: { slug: string }) {
   const loggedIn = !!me && verifiedGtid !== null;
   const contest = state.activeContest;
 
+  // ---- Not open: the server sends no names, so there's nothing to log in to
+  if (!loggedIn && state.election.status !== "open") {
+    return (
+      <Shell title={state.election.title}>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              {state.election.status === "closed"
+                ? "This election is closed"
+                : "This election hasn’t opened yet"}
+            </CardTitle>
+            {state.election.status === "draft" && (
+              <CardDescription>
+                Keep this page open. You can log in as soon as it starts.
+              </CardDescription>
+            )}
+          </CardHeader>
+        </Card>
+      </Shell>
+    );
+  }
+
   // ---- Not logged in yet: name, then GTID -------------------------------
   if (!memberId) {
     return (
