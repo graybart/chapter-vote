@@ -39,7 +39,7 @@ export default async function AdminLayout({
                 >
                   Roster
                 </Link>
-                {session.user.isOwner && (
+                {session.user.canManageAccounts && (
                   <Link
                     href="/admin/accounts"
                     className="m3-label text-on-surface-variant transition-colors hover:text-on-surface"

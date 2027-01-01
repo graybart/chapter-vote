@@ -234,6 +234,38 @@ server {
 }
 ```
 
+## Advanced: single sign-on
+
+Optional, and off by default: without these settings the app only uses its
+own password accounts. If your chapter runs an OpenID Connect provider
+(Pocket ID, Authentik, Keycloak, ...), officers can sign in with that instead
+of a separate password. Voters are not affected.
+
+1. In the provider, create a confidential client with the callback URL
+   `https://your-app-address/api/auth/callback/oidc`. It must offer a
+   `groups` scope that returns a list of group names.
+2. Set these in `.env` and restart:
+
+| Variable | Meaning |
+| --- | --- |
+| `OIDC_ISSUER` | Provider address, e.g. `https://id.example.com` (https only) |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the client you created |
+| `OIDC_ADMIN_GROUP` | This group runs elections and manages accounts |
+| `OIDC_OFFICER_GROUP` | Optional. This group runs elections only |
+| `OIDC_NAME` | Optional. Name on the sign-in button |
+| `OIDC_SESSION_HOURS` | Optional. Hours until sign-in is checked again (8) |
+
+The app address (`AUTH_URL`) must be the one people open in their browser.
+
+Accounts are created at first sign-in, and anyone in neither group is
+refused. Groups are checked at each sign-in, so removing someone takes effect
+when their session ends. Single sign-on never takes over a password account,
+even one with the same name or email.
+
+The login page goes straight to the provider. Password accounts still work
+as a backup: the form appears if the provider can't be reached, and is always
+at `/admin/login?password=1`. Point health checks there too.
+
 ## Adding voter security later
 
 The schema already includes a `voter_tokens` table (per-member signed links /

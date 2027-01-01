@@ -1,10 +1,4 @@
-"use client";
-
-import { useActionState } from "react";
-import { authenticate } from "@/lib/actions";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { redirect } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -12,12 +6,31 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { adminPath, oidc } from "@/lib/oidc";
+import { PasswordForm, SsoLink } from "./login-form";
 
-export default function LoginPage() {
-  const [errorMessage, formAction, isPending] = useActionState(
-    authenticate,
-    undefined,
-  );
+export const dynamic = "force-dynamic"; // SSO settings are read at runtime
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const ssoUrl = `/admin/login/sso?callbackUrl=${encodeURIComponent(
+    adminPath(params.callbackUrl),
+  )}`;
+
+  // Go straight to single sign-on, except after signing out or a failed
+  // attempt (either would loop), or when asked for the password form.
+  if (
+    oidc &&
+    params.error === undefined &&
+    params.signedout === undefined &&
+    params.password === undefined
+  ) {
+    redirect(ssoUrl);
+  }
 
   return (
     <div className="flex justify-center pt-12">
@@ -30,42 +43,25 @@ export default function LoginPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={formAction} className="flex flex-col gap-5">
-            <input type="hidden" name="redirectTo" value="/admin" />
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Email or username</Label>
-              <Input
-                id="email"
-                name="email"
-                type="text"
-                autoComplete="username"
-                required
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-              />
-            </div>
-            {errorMessage && (
-              <p className="m3-body rounded-sm bg-error-container px-4 py-3 text-on-error-container">
-                {errorMessage}
+          {oidc && (
+            <div className="mb-6 flex flex-col gap-5">
+              {params.error !== undefined && (
+                <p
+                  role="alert"
+                  className="m3-body rounded-sm bg-error-container px-4 py-3 text-on-error-container"
+                >
+                  {params.error === "AccessDenied"
+                    ? `Your ${oidc.name} account isn’t in a group that can run elections.`
+                    : `Couldn’t sign you in with ${oidc.name}. Try again, or use a password.`}
+                </p>
+              )}
+              <SsoLink href={ssoUrl} name={oidc.name} />
+              <p className="m3-body text-on-surface-variant">
+                Or use a password account:
               </p>
-            )}
-            <Button
-              type="submit"
-              size="lg"
-              disabled={isPending}
-              disabledReason="Signing you in…"
-            >
-              {isPending ? "Signing in…" : "Sign in"}
-            </Button>
-          </form>
+            </div>
+          )}
+          <PasswordForm />
         </CardContent>
       </Card>
     </div>

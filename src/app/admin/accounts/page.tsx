@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AccountsPage() {
   const session = await auth();
-  if (!session?.user?.isOwner) notFound(); // owner only
+  if (!session?.user?.canManageAccounts) notFound();
 
   const accounts = await db.query.admins.findMany({
     orderBy: [asc(t.admins.createdAt)],
@@ -76,10 +76,12 @@ export default async function AccountsPage() {
                       {a.role === "admin" ? "full admin" : "view-only"}
                     </Badge>
                   </div>
-                  <div className="text-xs text-on-surface-variant">{a.email}</div>
+                  <div className="text-xs text-on-surface-variant">
+                    {a.email ?? "Single sign-on, created at first sign-in"}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <SetPasswordForm adminId={a.id} />
+                  {a.passwordHash && <SetPasswordForm adminId={a.id} />}
                   {(() => {
                     const roleReason = a.isOwner
                       ? "The owner account always keeps full admin rights."
@@ -117,7 +119,11 @@ export default async function AccountsPage() {
                             variant="destructive"
                             disabled={!!deleteReason}
                             disabledReason={deleteReason}
-                            confirmMessage={`Delete the account for ${a.name} (${a.email})?`}
+                            confirmMessage={
+                              a.email
+                                ? `Delete the account for ${a.name} (${a.email})?`
+                                : `Delete the account for ${a.name}? It comes back if they sign in again, so remove them from the group first.`
+                            }
                           >
                             Delete
                           </ConfirmButton>
