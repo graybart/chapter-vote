@@ -17,6 +17,8 @@ export default async function LoginPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  // See src/lib/login-error.ts.
+  const problem = params.problem ?? params.error;
   const ssoUrl = `/admin/login/sso?callbackUrl=${encodeURIComponent(
     adminPath(params.callbackUrl),
   )}`;
@@ -25,7 +27,7 @@ export default async function LoginPage({
   // attempt (either would loop), or when asked for the password form.
   if (
     oidc &&
-    params.error === undefined &&
+    problem === undefined &&
     params.signedout === undefined &&
     params.password === undefined
   ) {
@@ -45,12 +47,12 @@ export default async function LoginPage({
         <CardContent>
           {oidc && (
             <div className="mb-6 flex flex-col gap-5">
-              {params.error !== undefined && (
+              {problem !== undefined && (
                 <p
                   role="alert"
                   className="m3-body rounded-sm bg-error-container px-4 py-3 text-on-error-container"
                 >
-                  {params.error === "AccessDenied"
+                  {problem === "AccessDenied"
                     ? `Your ${oidc.name} account isn’t in a group that can run elections.`
                     : `Couldn’t sign you in with ${oidc.name}. Try again, or use a password.`}
                 </p>
