@@ -13,6 +13,10 @@ export const dynamic = "force-dynamic";
  *
  * Never exposed: turnout counts, other members' ballots, rankings, or
  * results — those live on the admin view and the projector.
+ *
+ * The roster is only listed while the election is open. Otherwise an old
+ * voter link would go on showing every member's name. Someone already
+ * logged in still gets their own entry, so their screen keeps working.
  */
 export async function GET(
   req: Request,
@@ -37,6 +41,11 @@ export async function GET(
   if (!election) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+
+  const isOpen = election.status === "open";
+  const visibleVoters = isOpen
+    ? election.voters
+    : election.voters.filter((v) => v.memberId === memberId);
 
   const open = election.contests.find((c) => c.status === "open") ?? null;
 
@@ -77,7 +86,7 @@ export async function GET(
 
   return NextResponse.json({
     election: { title: election.title, status: election.status },
-    voters: election.voters
+    voters: visibleVoters
       .map((v) => ({ id: v.memberId, name: v.member.name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     activeContest,

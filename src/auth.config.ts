@@ -8,7 +8,16 @@ export const authConfig = {
   pages: { signIn: "/admin/login" },
   session: { strategy: "jwt" },
   callbacks: {
-    authorized({ auth, request: { nextUrl } }) {
+    authorized({ auth, request }) {
+      const { nextUrl, method } = request;
+      // Voter pages are only ever read; ballots go to /api/vote. Next.js would
+      // otherwise run any admin action, sign-in included, posted to them,
+      // which gets around a login that a proxy puts in front of /admin.
+      if (/^\/vote(\/|$)/.test(nextUrl.pathname)) {
+        return method === "GET" || method === "HEAD"
+          ? true
+          : new Response("Method not allowed", { status: 405 });
+      }
       const isProtected =
         nextUrl.pathname.startsWith("/admin") &&
         !nextUrl.pathname.startsWith("/admin/login");

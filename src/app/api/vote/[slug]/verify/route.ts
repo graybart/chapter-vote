@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
-import { normalizeGtid } from "@/lib/utils";
+import { checkGtid, LOCKED_MESSAGE } from "@/lib/gtid-check";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
  * If the member has a GTID on file it must match (digits-only comparison).
  * Members with no GTID on file pass without verification.
  * GTIDs are never sent to the client — only ok/not-ok comes back.
+ * Only works while the election is open, and wrong guesses are limited.
  */
 export async function POST(
   req: Request,
@@ -33,10 +34,16 @@ export async function POST(
 
   const election = await db.query.elections.findFirst({
     where: eq(t.elections.slug, slug),
-    columns: { id: true },
+    columns: { id: true, status: true },
   });
   if (!election) {
     return NextResponse.json({ error: "Election not found." }, { status: 404 });
+  }
+  if (election.status !== "open") {
+    return NextResponse.json(
+      { error: "This election isn’t open." },
+      { status: 409 },
+    );
   }
 
   const [eligible] = await db
@@ -63,8 +70,11 @@ export async function POST(
     return NextResponse.json({ error: "Member not found." }, { status: 404 });
   }
 
-  const stored = normalizeGtid(member.gtid);
-  if (stored && stored !== normalizeGtid(gtid)) {
+  const check = checkGtid(member.id, member.gtid, gtid);
+  if (check === "locked") {
+    return NextResponse.json({ error: LOCKED_MESSAGE }, { status: 429 });
+  }
+  if (check === "mismatch") {
     return NextResponse.json(
       {
         error:
