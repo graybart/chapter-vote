@@ -10,6 +10,14 @@ services:
       AUTH_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       AUTH_TRUST_HOST: "true" # required behind a reverse proxy
+      # Optional single sign-on; off unless set in .env. See the README.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:-}
+      OIDC_OFFICER_GROUP: ${OIDC_OFFICER_GROUP:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_SESSION_HOURS: ${OIDC_SESSION_HOURS:-}
     depends_on:
       db:
         condition: service_healthy

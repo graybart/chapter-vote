@@ -10,8 +10,9 @@ import {
   primaryKey,
   uniqueIndex,
   index,
+  check,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -45,17 +46,29 @@ export const adminRole = pgEnum("admin_role", [
 
 export const admins = pgTable("admins", {
   id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
+  // Sign-in name and password. Both null on single sign-on accounts.
+  email: text("email").unique(),
   name: text("name").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  passwordHash: text("password_hash"),
+  // Who this is at the identity provider. Both null on password accounts.
+  // Never matched by email or name, which people can edit there.
+  oidcIssuer: text("oidc_issuer"),
+  oidcSubject: text("oidc_subject"),
   role: adminRole("role").notNull().default("admin"),
-  // The bootstrap account (first admin seeded at install). Only the owner
-  // can manage other accounts; the owner can't be demoted or deleted.
+  // The bootstrap account (first admin seeded at install). It can
+  // manage other accounts, as can single sign-on admins (a right that comes
+  // from their group and isn't stored); it can't be demoted or deleted.
   isOwner: boolean("is_owner").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("admins_oidc_unique").on(t.oidcIssuer, t.oidcSubject),
+  check(
+    "admins_has_login",
+    sql`(${t.email} IS NOT NULL AND ${t.passwordHash} IS NOT NULL) OR (${t.oidcIssuer} IS NOT NULL AND ${t.oidcSubject} IS NOT NULL)`,
+  ),
+]);
 
 // ---------------------------------------------------------------------------
 // Members — the persistent chapter roster, reused across elections.

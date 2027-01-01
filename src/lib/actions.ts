@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, count, eq, inArray, asc, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, asc, isNotNull, ne, sql } from "drizzle-orm";
 import { AuthError } from "next-auth";
 import bcrypt from "bcryptjs";
 import { auth, signIn, signOut } from "@/auth";
@@ -26,24 +26,24 @@ async function requireAdmin(): Promise<string> {
   return session.user.id;
 }
 
-/** Account management is restricted to the owner (bootstrap admin). */
-async function requireOwner(): Promise<string> {
+/** The owner (bootstrap admin), or a single sign-on admin. */
+async function requireAccountManager(): Promise<string> {
   const session = await auth();
-  if (!session?.user?.id || !session.user.isOwner) {
-    throw new Error("Only the owner account can manage accounts.");
+  if (!session?.user?.id || !session.user.canManageAccounts) {
+    throw new Error("This account can't manage accounts.");
   }
   return session.user.id;
 }
 
 // ---------------------------------------------------------------------------
-// Account management (owner only)
+// Account management (owner and single sign-on admins)
 // ---------------------------------------------------------------------------
 
 export async function createAdminAccount(
   _prevState: string | undefined,
   formData: FormData,
 ): Promise<string> {
-  await requireOwner();
+  await requireAccountManager();
   const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "")
     .toLowerCase()
@@ -72,7 +72,7 @@ export async function setAdminRole(
   adminId: string,
   role: "admin" | "observer",
 ) {
-  await requireOwner();
+  await requireAccountManager();
   // The owner is always a full admin.
   await db
     .update(t.admins)
@@ -86,20 +86,22 @@ export async function setAdminPassword(
   _prevState: string | undefined,
   formData: FormData,
 ): Promise<string> {
-  await requireOwner();
+  await requireAccountManager();
   const password = String(formData.get("password") ?? "");
   if (password.length < 8) return "Password must be at least 8 characters.";
   const passwordHash = await bcrypt.hash(password, 12);
-  await db
+  const updated = await db
     .update(t.admins)
     .set({ passwordHash })
-    .where(eq(t.admins.id, adminId));
+    .where(and(eq(t.admins.id, adminId), isNotNull(t.admins.passwordHash)))
+    .returning({ id: t.admins.id });
+  if (updated.length === 0) return "This account doesn't use a password.";
   revalidatePath("/admin/accounts");
   return "Password updated.";
 }
 
 export async function deleteAdminAccount(adminId: string) {
-  await requireOwner();
+  await requireAccountManager();
   const [target] = await db
     .select()
     .from(t.admins)
@@ -147,7 +149,7 @@ export async function authenticate(
 }
 
 export async function signOutAction() {
-  await signOut({ redirectTo: "/admin/login" });
+  await signOut({ redirectTo: "/admin/login?signedout=1" });
 }
 
 // ---------------------------------------------------------------------------

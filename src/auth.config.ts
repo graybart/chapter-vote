@@ -30,13 +30,21 @@ export const authConfig = {
         token.role = user.role ?? "admin";
         token.isOwner = user.isOwner ?? false;
       }
+      // Single sign-on sessions end at a fixed time, so that leaving the
+      // group takes effect. Using the app doesn't extend them.
+      const ssoExpiresAt = token.ssoExpiresAt as number | undefined;
+      if (ssoExpiresAt && Date.now() >= ssoExpiresAt) return null;
       return token;
     },
     session({ session, token }) {
       if (token.id) session.user.id = token.id as string;
       session.user.role =
         (token.role as "admin" | "observer" | undefined) ?? "admin";
-      session.user.isOwner = (token.isOwner as boolean | undefined) ?? false;
+      // The owner account, or a single sign-on admin.
+      session.user.canManageAccounts =
+        (token.isOwner as boolean | undefined) ||
+        (token.ssoManager as boolean | undefined) ||
+        false;
       return session;
     },
   },
