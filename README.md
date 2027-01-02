@@ -266,6 +266,52 @@ The login page goes straight to the provider. Password accounts still work
 as a backup: the form appears if the provider can't be reached, and is always
 at `/admin/login?password=1`. Point health checks there too.
 
+## Advanced: import members from a roster database
+
+**Most chapters don't need this.** ChapterVote is complete without it: you
+paste or type members on the **Roster** page. It's for chapters that already
+keep members in their own database and have someone to look after it.
+
+It stays off, with no button or setting in the app, until you run a script on
+the computer that hosts the app:
+
+```bash
+./connect-roster.sh         # asks for the address and token, and tests them
+./connect-roster.sh --off   # switches it off again; imported members stay
+```
+
+Then run `./start.sh` again. The **Roster** page now has an **Import active
+members from roster database** button.
+
+ChapterVote never connects to your database. It fetches a list from a small
+web address that you set up in front of it, so you decide exactly what it can
+see. It sends the token as `Authorization: Bearer ...`.
+
+The address must return active members only, as JSON. `id` is the GTID,
+as text, or `null` if there isn't one:
+
+```json
+{ "members": [{ "name": "Jane Smith", "id": "900000001" }] }
+```
+
+Keep that address off the internet, refuse requests without the token, and
+return nothing but names and IDs. If you don't use `https`, keep it on a
+private network that only this app can reach.
+
+The button shows what would be added, changed or no longer matches, and
+saves nothing until you confirm:
+
+- People are matched by GTID. A name alone only fills in a missing GTID.
+- Members without a GTID are left out, because anyone could vote as them.
+- People you take off become inactive. Nobody is deleted, and past votes and
+  results don't change.
+- Voter lists of elections you've already created don't change. Use **Import
+  active roster** on the election page to add new people there.
+- While an election is open, its voters' names and GTIDs stay as they are.
+
+If you run ChapterVote without the included Compose file, set `ROSTER_URL`
+and `ROSTER_TOKEN` in its environment instead.
+
 ## Adding voter security later
 
 The schema already includes a `voter_tokens` table (per-member signed links /
