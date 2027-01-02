@@ -3,7 +3,9 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import { addMember, clearRoster, setMemberActive } from "@/lib/actions";
+import { rosterSource } from "@/lib/roster-source";
 import { BulkAddForm } from "./bulk-add-form";
+import { ImportRoster } from "./import-roster";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,6 +70,21 @@ export default async function RosterPage() {
             <BulkAddForm />
           </CardContent>
         </Card>
+
+        {rosterSource() && (
+          <Card className="md:col-span-2 md:order-first">
+            <CardHeader>
+              <CardTitle>Import from the roster database</CardTitle>
+              <CardDescription>
+                Gets the current active members and their GTIDs. You’ll see
+                every change before anything is saved.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ImportRoster />
+            </CardContent>
+          </Card>
+        )}
       </div>
       )}
 

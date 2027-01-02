@@ -18,6 +18,10 @@ services:
       OIDC_OFFICER_GROUP: ${OIDC_OFFICER_GROUP:-}
       OIDC_NAME: ${OIDC_NAME:-}
       OIDC_SESSION_HOURS: ${OIDC_SESSION_HOURS:-}
+      # Optional import from a roster database; off unless connect-roster.sh
+      # has been run.
+      ROSTER_URL: ${ROSTER_URL:-}
+      ROSTER_TOKEN: ${ROSTER_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
